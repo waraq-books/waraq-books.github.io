@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مكتبتي</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=El+Messiri:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap">
+<style>
+/* layout: header tabs, search + filters, cover grid, single book page */
+:root{--bg:#f4f5f8;--card:#fff;--fg:#1c2233;--muted:#626a80;--accent:#3b4aa0;--on:#fff;--line:#dadde8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11131b;--card:#1a1e2a;--fg:#e8eaf3;--muted:#9aa1b8;--accent:#9aa8f5;--on:#11152e;--line:#2d3244;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11131b;--card:#1a1e2a;--fg:#e8eaf3;--muted:#9aa1b8;--accent:#9aa8f5;--on:#11152e;--line:#2d3244;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:"IBM Plex Sans Arabic",system-ui,sans-serif}
+main{direction:rtl;max-width:680px;margin:auto;padding-block:18px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font:700 30px "El Messiri",sans-serif;color:var(--accent)}
+h2{margin:0;font:700 22px "El Messiri",sans-serif}
+p{margin:0;line-height:1.8}
+button,input,select{font:inherit;font-size:16px;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);padding:10px 12px;min-width:0}
+button{cursor:pointer}button:disabled{opacity:.4}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select{width:100%}
+.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1}
+.col{display:flex;flex-direction:column;gap:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:14px}
+.tile{padding:0;border:0;background:none;display:flex;flex-direction:column;gap:6px;text-align:right}
+.cover{aspect-ratio:2/3;border-radius:4px 10px 10px 4px;border-right:7px solid #0005;background:hsl(var(--h) 38% 32%);color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:10px;font:700 19px/1.6 "El Messiri",sans-serif;width:100%;box-sizing:border-box;overflow:hidden}
+small,.muted{color:var(--muted);font-size:13px}
+.big{width:160px;align-self:center}
+img.cover{padding:0;object-fit:cover}
+canvas{width:100%;height:auto;background:#fff;border:1px solid var(--line)}
+ul{margin:0;padding-right:20px;line-height:2}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+</style>
+<style>body{margin:0}a{color:var(--accent)}</style>
+</head>
+<body>
+<main>
+<h1>مكتبتي</h1>
+<div class="row" id="nav"></div>
+<div id="view" class="col"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+const sb=supabase.createClient("https://wyjsdslumfymdrbieuuh.supabase.co","sb_publishable_Sz8a-GhTYelCStlISAoV0A_7pDIfCex");
+const tree={"علوم إسلامية":["قرآن وتفسير","متون الحديث","علوم الحديث","فقه وأصوله","عقيدة","سيرة"],"اللغة العربية":["نحو وصرف","بلاغة","معاجم"],"الأدب":["روايات","قصص","شعر"],"التاريخ والتراجم":["تاريخ إسلامي","تاريخ عام","تراجم"],"العلوم":["علوم طبيعية","رياضيات","طب وصحة"],"التقنية":["حاسوب وبرمجة","إلكترونيات وصيانة","طاقة شمسية"],"تنمية ومهارات":["تطوير الذات","إدارة","تعلم اللغات"],"رسائل وأطاريح":["ماجستير","دكتوراه"],"الأطفال":["قصص أطفال","تعليمي"]};
+const groups=all=>Object.entries(tree).map(([m,subs])=>el("optgroup",{label:m},...(all?[el("option",{value:m,textContent:"كل "+m})]:[]),...subs.map(x=>el("option",{value:x,textContent:x}))));
+const view=document.getElementById("view"),nav=document.getElementById("nav");
+let user=null,admin=false,books=[],covers={};
+const f={q:"",c:""};
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+const btn=(t,fn,cls="")=>el("button",{type:"button",textContent:t,onclick:fn,className:cls});
+const note=(t="")=>el("p",{className:"muted",textContent:t});
+const field=(ph,type="text")=>el("input",{type,placeholder:ph,ariaLabel:ph});
+const norm=s=>s.replace(/[ً-ٰٟـ]/g,"").replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").toLowerCase();
+const show=(...kids)=>{view.replaceChildren(...kids);scrollTo(0,0)};
+const files=()=>sb.storage.from("books");
+function cover(b,cls=""){if(covers[b.cover_path])return el("img",{src:covers[b.cover_path],alt:"غلاف "+b.title,className:"cover "+cls});
+const c=el("div",{className:"cover "+cls,textContent:b.title});c.style.setProperty("--h",[...b.id].reduce((n,x)=>n+x.charCodeAt(0),0)%360);return c}
+function menu(){nav.replaceChildren(btn("الكتب",home),btn("أضف كتاب",add),btn("ترقية الحساب",pro),
+...(admin?[btn("المراجعة",review)]:[]),user?btn("خروج",async()=>{await sb.auth.signOut();await refresh();home()}):btn("دخول",()=>account(home)))}
+async function refresh(){const {data}=await sb.auth.getSession();user=data.session?.user??null;
+admin=user?(await sb.rpc("is_admin")).data===true:false;menu()}
+async function load(){const {data,error}=await sb.from("books").select("*").order("created_at",{ascending:false});
+if(error)throw error;books=data;const paths=data.map(b=>b.cover_path).filter(Boolean);
+if(paths.length){const r=await files().createSignedUrls(paths,3600);(r.data||[]).forEach(x=>{if(x.signedUrl)covers[x.path]=x.signedUrl})}}
+async function home(){show(note("جاري التحميل…"));try{await load()}catch(e){return show(note("ما گدرت أوصل للخادم: "+e.message),btn("حاول مرة ثانية",home))}
+const q=field("ابحث باسم الكتاب أو المؤلف","search"),s=el("select",{ariaLabel:"القسم"},el("option",{value:"",textContent:"كل الأقسام"}),...groups(true)),count=note(),grid=el("div",{className:"grid"});
+q.value=f.q;s.value=f.c;
+const list=()=>{f.q=q.value;f.c=s.value;const k=norm(f.q.trim());
+const r=books.filter(b=>b.approved&&(!f.c||b.category===f.c||(tree[f.c]||[]).includes(b.category))&&(!k||norm(b.title+" "+b.author).includes(k)));
+grid.replaceChildren(...r.map(b=>el("button",{type:"button",className:"tile",onclick:()=>page(b)},cover(b),el("b",{textContent:b.title}),el("small",{textContent:b.author}))));
+count.textContent=r.length?"عدد الكتب: "+r.length:"ماكو كتب بعد."};
+q.oninput=list;s.onchange=list;show(q,s,count,grid);list()}
+function page(b){const msg=note();
+const rows=[["المحقق",b.editor],["دار النشر",b.publisher],["عدد الصفحات",b.pages],["حجم الملف",b.size&&(b.size/1048576).toFixed(1)+" ميگا"],["الوصف",b.description]];
+show(btn("رجوع",home),cover(b,"big"),el("h2",{textContent:b.title}),el("p",{textContent:"المؤلف: "+b.author+" · القسم: "+b.category}),
+el("div",{className:"box"},...rows.map(([k,v])=>el("p",{textContent:k+": "+(v||"—")}))),
+el("div",{className:"row"},btn("قراءة",()=>read(b),"primary"),btn("تحميل",async()=>{if(!user)return account(()=>page(b));
+msg.textContent="جاري تجهيز الرابط…";const {data,error}=await files().createSignedUrl(b.file_path,120,{download:b.title+".pdf"});
+if(error)msg.textContent="ما گدرت أجهز الملف: "+error.message;else{msg.textContent="بدأ التحميل.";location.href=data.signedUrl}})),msg)}
+async function read(b){const info=note("جاري فتح الكتاب…");show(btn("رجوع",()=>page(b)),info);
+try{const {data,error}=await files().download(b.file_path);if(error)throw error;
+const doc=await pdfjsLib.getDocument({data:await data.arrayBuffer(),isEvalSupported:false}).promise;
+let n=1,busy=false;const cv=el("canvas"),num=el("input",{type:"number",min:1,max:doc.numPages,ariaLabel:"رقم الصفحة"});
+const go=async x=>{if(busy)return;busy=true;n=Math.min(doc.numPages,Math.max(1,x||1));num.value=n;info.textContent="صفحة "+n+" من "+doc.numPages;
+try{const p=await doc.getPage(n),v=p.getViewport({scale:1}),vp=p.getViewport({scale:1300/v.width});cv.width=vp.width;cv.height=vp.height;await p.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise}catch(e){info.textContent="ما گدرت أعرض هاي الصفحة."}busy=false};
+num.onchange=()=>go(+num.value);view.append(cv,el("div",{className:"row"},btn("السابق",()=>go(n-1)),num,btn("التالي",()=>go(n+1),"primary")));go(1)}
+catch(e){info.textContent="ما گدرت أفتح الملف."}}
+function account(next){const email=field("الإيميل","email"),pass=field("كلمة السر (8 أحرف أو أكثر)","password"),msg=note();
+const run=async isNew=>{if(!email.value||pass.value.length<8){msg.textContent="اكتب الإيميل وكلمة سر من 8 أحرف أو أكثر.";return}
+msg.textContent="لحظة…";const c={email:email.value.trim(),password:pass.value};
+const {data,error}=isNew?await sb.auth.signUp(c):await sb.auth.signInWithPassword(c);
+if(error){msg.textContent="ما تم: "+error.message;return}
+if(!data.session){msg.textContent="دزينا رسالة تأكيد لإيميلك. أكدها وبعدين سجّل دخول.";return}
+await refresh();next()};
+show(btn("رجوع",home),el("h2",{textContent:"الحساب"}),email,pass,el("div",{className:"row"},btn("دخول",()=>run(false),"primary"),btn("إنشاء حساب",()=>run(true))),msg)}
+async function thumb(file){const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;
+const p=await doc.getPage(1),v=p.getViewport({scale:1}),vp=p.getViewport({scale:300/v.width}),cv=el("canvas");cv.width=vp.width;cv.height=vp.height;
+await p.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
+return{pages:doc.numPages,blob:await new Promise(r=>cv.toBlob(r,"image/jpeg",.8))}}
+function add(){if(!user)return account(add);
+const t=field("اسم الكتاب"),a=field("المؤلف"),c=el("select",{ariaLabel:"القسم"},...groups(false)),ed=field("المحقق (إذا أكو)"),pub=field("دار النشر"),d=field("وصف مختصر"),
+file=el("input",{type:"file",accept:"application/pdf",ariaLabel:"ملف PDF"}),pic=el("input",{type:"file",accept:"image/jpeg,image/png,image/webp",ariaLabel:"صورة الغلاف"}),msg=note("أقصى حجم 50 ميگا. ارفع بس الكتب المسموح نشرها.");
+const save=btn("إرسال للمراجعة",async()=>{const F=file.files[0];
+if(!t.value.trim()||!F){msg.textContent="اكتب اسم الكتاب واختار ملف PDF.";return}
+if(F.size>52428800){msg.textContent="الملف أكبر من 50 ميگا.";return}
+save.disabled=true;msg.textContent="جاري الرفع…";const done=[];
+try{const base=user.id+"/"+crypto.randomUUID(),info=await thumb(F).catch(()=>null),img=pic.files[0]||info?.blob;
+const up=async(path,body,type)=>{const {error}=await files().upload(path,body,{contentType:type});if(error)throw error;done.push(path);return path};
+const file_path=await up(base+".pdf",F,"application/pdf");
+const cover_path=img?await up(base+"-cover",img,img.type):null;
+const {error}=await sb.from("books").insert({title:t.value.trim(),author:a.value.trim()||"غير معروف",category:c.value,editor:ed.value.trim(),publisher:pub.value.trim(),description:d.value.trim(),pages:info?.pages??null,size:F.size,file_path,cover_path});
+if(error)throw error;show(el("h2",{textContent:"انرسل للمراجعة"}),el("p",{textContent:"الكتاب يظهر بعد موافقة المدير."}),btn("رجوع للكتب",home,"primary"))}
+catch(e){if(done.length)await files().remove(done);msg.textContent="ما تم الرفع: "+e.message;save.disabled=false}},"primary");
+show(el("h2",{textContent:"أضف كتاب"}),t,a,c,ed,pub,d,el("label",{textContent:"ملف الكتاب (PDF)"}),file,el("label",{textContent:"صورة الغلاف (اختياري)"}),pic,save,msg)}
+async function review(){show(note("جاري التحميل…"));try{await load()}catch(e){return show(note(e.message))}
+const w=books.filter(b=>!b.approved),msg=note(w.length?"":"ماكو كتب بالانتظار.");
+show(el("h2",{textContent:"كتب تنتظر موافقتك"}),...w.map(b=>el("div",{className:"box col"},el("b",{textContent:b.title}),el("small",{textContent:b.author+" · "+b.category}),
+el("div",{className:"row"},btn("اقرأه",()=>read(b)),
+btn("موافقة",async()=>{const {error}=await sb.from("books").update({approved:true}).eq("id",b.id);if(error)msg.textContent=error.message;else review()},"primary"),
+btn("رفض",async()=>{const r=await files().remove([b.file_path,b.cover_path].filter(Boolean));const {error}=r.error?r:await sb.from("books").delete().eq("id",b.id);if(error)msg.textContent=error.message;else review()})))),msg)}
+function pro(){show(el("h2",{textContent:"ترقية الحساب"}),el("p",{textContent:"الاشتراكات قريباً. المكتبة حالياً مجانية."}))}
+refresh().then(home,home);
+</script>
+</body>
+</html>
