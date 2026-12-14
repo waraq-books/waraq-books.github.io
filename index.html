@@ -33,7 +33,7 @@ canvas{width:100%;height:auto;background:#fff;border:1px solid var(--line)}
 ul{margin:0;padding-right:20px;line-height:2}
 .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
 </style>
-<style>body{margin:0}a{color:var(--accent)}h1{text-align:center}#nav{display:grid;grid-template-columns:1fr 1fr;gap:10px}#nav button{padding:14px 8px;border:0;border-radius:14px;color:#fff;font-weight:600}#nav button:first-child,#nav button:last-child:nth-child(even){grid-column:1/-1}#nav .b1{background:#3b4aa0}#nav .b2{background:#0f7a5a}#nav .b3{background:#9a5b00}#nav .b4{background:#7a3a96}#nav .b5{background:#a8324a}</style>
+<style>body{margin:0}a{color:var(--accent)}h1{text-align:center}#nav{display:grid;grid-template-columns:1fr 1fr;gap:10px}#nav button{padding:14px 8px;border:0;border-radius:14px;color:#fff;font-weight:600}#nav button:first-child,#nav button:last-child:nth-child(even){grid-column:1/-1}#nav .b1{background:#3b4aa0}#nav .b2{background:#0f7a5a}#nav .b3{background:#9a5b00}#nav .b4{background:#7a3a96}#nav .b5{background:#a8324a}#nav .b6{background:#3f5666}</style>
 </head>
 <body>
 <main>
@@ -61,7 +61,7 @@ const files=()=>sb.storage.from("books");
 function cover(b,cls=""){if(covers[b.cover_path])return el("img",{src:covers[b.cover_path],alt:"غلاف "+b.title,className:"cover "+cls});
 const c=el("div",{className:"cover "+cls,textContent:b.title});c.style.setProperty("--h",[...b.id].reduce((n,x)=>n+x.charCodeAt(0),0)%360);return c}
 function menu(){nav.replaceChildren(btn("📚 الكتب",home,"b1"),btn("➕ أضف كتاب",add,"b2"),btn("⭐ ترقية الحساب",pro,"b3"),
-...(admin?[btn("✅ المراجعة",review,"b4")]:[]),user?btn("🚪 خروج",async()=>{await sb.auth.signOut();await refresh();home()},"b5"):btn("👤 دخول",()=>account(home),"b5"))}
+...(admin?[btn("✅ المراجعة",review,"b4")]:[]),btn("📜 الشروط والحقوق",terms,"b6"),user?btn("🚪 خروج",async()=>{await sb.auth.signOut();await refresh();home()},"b5"):btn("👤 دخول",()=>account(home),"b5"))}
 async function refresh(){const {data}=await sb.auth.getSession();user=data.session?.user??null;
 admin=user?(await sb.rpc("is_admin")).data===true:false;menu()}
 async function load(){const {data,error}=await sb.from("books").select("*").order("created_at",{ascending:false});
@@ -116,13 +116,22 @@ const cover_path=img?await up(base+"-cover",img,img.type):null;
 const {error}=await sb.from("books").insert({title:t.value.trim(),author:a.value.trim()||"غير معروف",category:c.value,editor:ed.value.trim(),publisher:pub.value.trim(),description:d.value.trim(),pages:info?.pages??null,size:F.size,file_path,cover_path});
 if(error)throw error;show(el("h2",{textContent:"انرسل للمراجعة"}),el("p",{textContent:"الكتاب يظهر بعد موافقة المدير."}),btn("رجوع للكتب",home,"primary"))}
 catch(e){if(done.length)await files().remove(done);msg.textContent="ما تم الرفع: "+e.message;save.disabled=false}},"primary");
-show(el("h2",{textContent:"أضف كتاب"}),t,a,c,ed,pub,d,el("label",{textContent:"ملف الكتاب (PDF)"}),file,el("label",{textContent:"صورة الغلاف (اختياري)"}),pic,save,msg)}
+show(el("h2",{textContent:"أضف كتاب"}),t,a,c,ed,pub,d,el("label",{textContent:"ملف الكتاب (PDF)"}),file,el("label",{textContent:"صورة الغلاف (اختياري)"}),pic,note("بإرسالك الكتاب توافق على شروط النشر، وتقر أن عندك الحق بنشره."),save,msg)}
 async function review(){show(note("جاري التحميل…"));try{await load()}catch(e){return show(note(e.message))}
 const w=books.filter(b=>!b.approved),msg=note(w.length?"":"ماكو كتب بالانتظار.");
 show(el("h2",{textContent:"كتب تنتظر موافقتك"}),...w.map(b=>el("div",{className:"box col"},el("b",{textContent:b.title}),el("small",{textContent:b.author+" · "+b.category}),
 el("div",{className:"row"},btn("اقرأه",()=>read(b)),
 btn("موافقة",async()=>{const {error}=await sb.from("books").update({approved:true}).eq("id",b.id);if(error)msg.textContent=error.message;else review()},"primary"),
 btn("رفض",async()=>{const r=await files().remove([b.file_path,b.cover_path].filter(Boolean));const {error}=r.error?r:await sb.from("books").delete().eq("id",b.id);if(error)msg.textContent=error.message;else review()})))),msg)}
+function terms(){const sec=(title,items)=>el("div",{className:"box col"},el("h2",{textContent:title}),el("ul",{},...items.map(x=>el("li",{textContent:x}))));
+const mail="waraqbooks.lib@gmail.com";
+show(el("h2",{textContent:"شروط النشر وحقوق الكتب"}),
+sec("المسموح رفعه",["كتب من تأليفك.","كتب صاحب حقها أذن بنشرها.","كتب انتهت مدة حمايتها أو رخصتها تسمح بالتوزيع. انتبه: التحقيق أو الترجمة الحديثة ممكن تبقى محمية حتى لو الكتاب قديم."]),
+sec("الممنوع",["كتب محمية بدون إذن أصحابها.","محتوى مخالف للقانون أو مسيء أو يحرّض على العنف أو الكراهية.","ملفات بيها معلومات شخصية لأشخاص بدون موافقتهم."]),
+sec("المراجعة",["كل كتاب يتراجع قبل ما يظهر.","للإدارة حق رفض أو حذف أي كتاب.","بإرسالك الكتاب تقر أن عندك الحق بنشره وتتحمل مسؤولية ذلك."]),
+sec("طلب حذف كتاب",["إذا إلك حق بكتاب منشور وما أذنت بنشره، راسلنا.","اذكر اسم الكتاب، وصفتك (مؤلف، دار نشر، وكيل)، وما يثبت حقك.","نراجع الطلب ونحذف الكتاب إذا ثبت الحق."]),
+sec("بياناتك",["نحفظ إيميلك والكتب اللي ترفعها، لتشغيل الحساب والمكتبة.","تنحفظ البيانات عند خدمة Supabase.","إذا تريد حذف حسابك، راسلنا من نفس الإيميل."]),
+el("div",{className:"box col"},el("b",{textContent:"للتواصل"}),el("a",{href:"mailto:"+mail,textContent:mail})))}
 function pro(){show(el("h2",{textContent:"ترقية الحساب"}),el("p",{textContent:"الاشتراكات قريباً. المكتبة حالياً مجانية."}))}
 refresh().then(home,home);
 </script>
